@@ -50,3 +50,5 @@ Attendance rules are set by the Placement Officer in the dashboard, not in code.
 | [DECISIONS.md](./DECISIONS.md) | Decisions made and proposed, with reasons. Read before choosing any tech or pattern. |
 | [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md) | Questions for the client, and their answers once we have them |
 | [CLAUDE.md](./CLAUDE.md) | Working rules for the coding agent |
+| [docs/consent/](./docs/consent/) | Draft student and guardian consent letters (need university review) |
+| [templates/](./templates/) | Student details spreadsheet for the Placement Officer to fill in |

@@ -19,11 +19,14 @@ Attendance only (no clinical logbook). One admin role (Placement Officer), built
 
 ## Platforms and distribution
 
-### D4. Android first; iOS route still open — Accepted (2026-12-05)
-No iPhone or Mac on the team. Build and test on Android; keep code cross-platform; build iOS in the cloud with EAS. iOS can't be installed from a website — it needs App Store or TestFlight and a $99/yr Apple Developer account (OPEN_QUESTIONS F2).
+### D4. v1 is Android only — Accepted (2026-12-05)
+No iPhone or Mac on the team. v1 ships Android only. Keep code cross-platform so an iOS build (EAS cloud) is possible later; iOS can't be installed from a website, so it would need App Store or TestFlight and a $99/yr Apple Developer account. Akhil to discuss with Narendra Sir.
 
-### D5. Distribution — Proposed
-- Android: signed APK hosted on **GitHub Releases**, linked from a small download page. In-app update check against the latest release.
+### D5. Distribution — Accepted (2026-12-05)
+Same pattern as Blurt: our own website, no Play Store.
+- Android: signed APK attached to **GitHub Releases**. The download page's link redirects to the latest release's APK, so downloads never hit Supabase (300 students × one APK is no load on our backend).
+- Download page includes a short "allow install from this source" guide with screenshots for common phone brands.
+- The app checks the latest release on launch and prompts to update; the server can enforce a minimum app version.
 - Placement Officer: **web app** (installable as a PWA), not a native app. Reasons: big screens for maps and tables, Excel/PDF downloads, one deploy updates it, works on any PC.
 - Download page and dashboard hosted on **Cloudflare Pages** (free tier allows commercial use; Vercel's free tier does not).
 
@@ -72,8 +75,11 @@ The app sends raw evidence; the server computes the result. The client never sen
 - **Shift templates**: start/end, days of week, break window(s), late-entry grace.
 - **Postings**: batch or individual student → hospital (and optionally ward) → date range → shift template.
 - **Attendance policies**: ordered bands (e.g. ≥80% full day, 75–80% half day, below absent), selfie checks per shift, response window, QR required or not. A policy attaches to an org unit, hospital or posting; **most specific wins**.
-- **Calendar**: holidays and approved leave per student (OPEN_QUESTIONS F7).
+- **Calendar**: holidays (global or per org unit / hospital) and approved leave per student.
+- **Exceptions** (off-site duty and anything unusual): admin-defined exception types (e.g. outreach camp, inter-hospital transfer, official errand). An exception can be scheduled in advance by the admin (for a student or batch, a date/time range, and optionally an alternate site with its own boundary) or requested by the student in the app with a reason and approved by the admin. During an approved exception, tracking follows the alternate site or the time counts as excused, per the exception type's settings.
+- **Manual override**: the admin can set any day's result by hand with a mandatory reason; it is kept in an audit log.
 - Each day's result stores a **snapshot of the policy used**. Changing a policy affects future days only, unless the admin explicitly recomputes a date range.
+- Design rule: when a new edge case appears, prefer adding a configurable option over a code special-case.
 
 ### D12. Built to stay inside the free tier — Accepted (2026-12-05)
 - Location: rely on geofence enter/exit events plus sparse samples (every few minutes, only during the shift), never a continuous stream.
@@ -91,11 +97,24 @@ The app sends raw evidence; the server computes the result. The client never sen
 6. One device per account; rebinding is approved by the Placement Officer.
 Borderline or flagged days go to a review queue; the Placement Officer decides.
 
-### D14. Student accounts — Proposed (OPEN_QUESTIONS F3)
-Admin bulk-imports students from CSV. Students log in with roll number + password set on first login; the account binds to that phone. No SMS OTP (costs money).
+### D14. Student accounts — Accepted (2026-12-05)
+- Admin adds students **one by one** in the dashboard or **in bulk** from a spreadsheet (.xlsx or .csv), and can edit every field later.
+- Bulk import validates every row first and shows errors (missing fields, duplicate roll numbers, unknown batch) before anything is saved.
+- The dashboard offers a downloadable import template generated from the admin's own org tree; [templates/](./templates/) holds the starter version for collecting data now.
+- Admin can add custom student fields without code changes.
+- Students log in with roll number + a password they set on first login; the account binds to that phone. No SMS OTP (costs money). Password reset and phone rebinding go through the Placement Officer.
 
 ### D15. Privacy — Accepted (2026-12-05)
-Track location only during scheduled shifts, and show clearly when tracking is on. In-app consent (versioned and stored) plus signed letters collected by the Placement Officer. A student can see their own data. Retention limits as in D12. Under-18 students would need guardian consent (F4).
+- Track location **only** when the student has a scheduled posting that day, **only** during that shift window (plus a small margin for check-in/out), and stop immediately at check-out or shift end.
+- A visible notification shows whenever tracking is on.
+- Collect only what's needed: no contacts, no files, no location outside shifts, no photos stored by default (D12).
+- Consent: versioned in-app consent recorded per student, plus signed letters ([docs/consent/](./docs/consent/)). Guardian consent for students under 18 (detected from date of birth).
+- Students can see their own attendance and tracking data, and raise a grievance or correction request in the app.
+- Withdrawing consent is possible; the student then falls back to whatever manual attendance process the university sets.
+- Retention limits as in D12.
+
+### D17. Sizing — Accepted (2026-12-05)
+Plan for about 300 students. At that size the free tier is comfortable: roughly 15,000 location rows a day, pruned after 60 days. Revisit if numbers grow past ~1,000.
 
 ### D16. Conventions — Accepted (2026-12-05)
 - TypeScript strict everywhere; shared types and zod schemas live in `packages/shared`.
