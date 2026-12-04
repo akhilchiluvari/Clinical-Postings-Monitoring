@@ -2,7 +2,7 @@
 
 An app that tells the Placement Officer, with evidence, whether a student actually spent their clinical posting at the hospital.
 
-**Status:** Planning. No code yet. Waiting on answers from the client (see [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md)).
+**Status:** Planning. No code yet. Most client answers are in; a few follow-ups are open (see [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md)). Tech stack chosen (see [DECISIONS.md](./DECISIONS.md)).
 
 ## Client
 
@@ -18,11 +18,11 @@ The goal is **attendance the Placement Officer can trust**, and where possible, 
 
 ## What we're building
 
-1. **Student app** (Android first, iOS later) — check in/out at the assigned hospital, background presence tracking during the shift only, random in-shift presence checks.
-2. **Placement Officer dashboard** (web) — who is where today, daily attendance results, flagged cases to review, schedules/rosters, reports.
-3. **Backend** — stores schedules, presence events and results; computes whether each day counts.
+1. **Student app** (Android first, iOS later) — check in/out at the assigned hospital, background presence tracking during the shift only, 3–4 random selfie (and optional ward QR) checks per shift, alerts.
+2. **Placement Officer web app** — set up colleges, departments, batches, hospitals (boundaries drawn on a map), shifts, postings and attendance rules; see who is where today; review flagged days; reports (daily to yearly, custom range) exported to Excel and PDF.
+3. **Backend** — stores configuration, evidence and results; computes whether each day counts.
 
-The first idea from the client side: a student must be inside the hospital boundary for **at least ~80% of the shift** for the day to count. The exact rule is still to be confirmed.
+Attendance rules are set by the Placement Officer in the dashboard, not in code. Example: ≥80% of the shift inside the boundary = full day, 75–80% = half day, below = absent. v1 covers attendance only (no clinical logbook) and runs on free tiers.
 
 ## How students might cheat, and what stops it
 
