@@ -1,99 +1,52 @@
-# MNR University - Clinical Training & Internship Attendance Verification System
-### Anti-Ghosting, Geofenced Dwell-Time & Clinical Compliance Platform
+# Clinical Postings Monitoring — MNR University
 
-![MNR University Project](https://img.shields.io/badge/Client-MNR%20University-blue?style=for-the-badge)
-![Status-Planning](https://img.shields.io/badge/Status-Architecture%20%26%20Planning-green?style=for-the-badge)
-![Target-Platforms](https://img.shields.io/badge/Platforms-Android%20%7C%20iOS%20%7C%20Web%20Dashboard-purple?style=for-the-badge)
+An app that tells the Placement Officer, with evidence, whether a student actually spent their clinical posting at the hospital.
 
----
+**Status:** Planning. No code yet. Waiting on answers from the client (see [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md)).
 
-## 📌 Executive Summary & Client Context
+## Client
 
-**Client**: MNR University, Sangareddy, Telangana.  
-**Key Stakeholders**:
-- **Placement & Clinical Training Officer**: Oversees external clinical postings, hospital affiliations, training compliance, and student career readiness.
-- **Participating Colleges**:
-  1. **MNR Medical College & Hospital** (MBBS Interns / CRMI Rotations).
-  2. **School of Allied and Healthcare Sciences (SAHS)**:
-     - Bachelor of Physiotherapy (BPT) & Master of Physiotherapy (MPT).
-     - Allied Health Sciences (Radiology, Lab Technology, Emergency Care).
-  3. **College of Nursing** (B.Sc / M.Sc Nursing clinical postings).
-- **Partner Hospitals**: Network of affiliated government and private healthcare facilities in and around Sangareddy (e.g., Sangareddy Government District Hospital, Balaji Multispeciality Hospital, Mythri Neuro-Rehab, MNR Rural Health Training Centre).
+- **Who:** Narendra Santosh Kumar, Placement Officer, MNR University, Sangareddy, Telangana.
+- **Students covered:** Medical College students and School of Allied and Healthcare Sciences (SAHS) students (physiotherapy and other programs) on clinical postings. Exact programs and headcounts: to be confirmed.
+- **Hospitals:** Partner hospitals in and around Sangareddy. The exact list, addresses and boundaries are **not confirmed yet** — do not invent them.
 
----
+## The problem
 
-## 🚨 The Core Problem: Clinical Attendance Fraud & Ghosting
+Students are posted to partner hospitals for practical training. Some sign the paper attendance register, leave, and come back (or don't) to sign out. Some hospital staff cover for them. The paper register proves nothing about how long a student was there, so the Placement Officer can't trust attendance — and attendance decides eligibility, so it matters.
 
-1. **The Ghosting Culture**: Students are assigned to external hospital wards for mandatory bed-side practical training. Instead of attending, students visit the hospital for 2 minutes, sign the physical attendance register, and disappear for the entire day.
-2. **Staff Collusion**: Students build rapport or sweet-talk local hospital staff/ward clerks to sign attendance registers on their behalf or cover for their absence.
-3. **Paper Register Inefficacy**: Physical paper sheets provide zero temporal proof—they cannot prove whether a student stayed for 5 minutes or 7 hours.
-4. **Accreditation & Competency Crisis**:
-   - Regulatory bodies (NMC - National Medical Commission, UGC, State Paramedical Council) mandate **minimum 80% practical attendance** to be eligible for exams and graduation.
-   - Without genuine clinical hours, medical and physiotherapy students graduate without crucial patient-handling skills, directly harming hospital reputations and patient safety.
+The goal is **attendance the Placement Officer can trust**, and where possible, evidence that the training happened. GPS tracking is one means to that end, not the goal itself.
 
----
+## What we're building
 
-## 💡 The Solution: 5-Pillar Anti-Ghosting Ecosystem
+1. **Student app** (Android first, iOS later) — check in/out at the assigned hospital, background presence tracking during the shift only, random in-shift presence checks.
+2. **Placement Officer dashboard** (web) — who is where today, daily attendance results, flagged cases to review, schedules/rosters, reports.
+3. **Backend** — stores schedules, presence events and results; computes whether each day counts.
 
-```
-       ┌─────────────────────────────────────────────────────────────┐
-       │                  MNR UNIVERSITY ECOSYSTEM                   │
-       └──────────────────────────────┬──────────────────────────────┘
-                                      │
-            ┌─────────────────────────┴─────────────────────────┐
-            ▼                                                   ▼
-┌───────────────────────────────┐               ┌───────────────────────────────┐
-│       STUDENT MOBILE APP      │               │   PLACEMENT OFFICER PORTAL    │
-│       (Android & iOS)         │               │     (Web Command Center)      │
-├───────────────────────────────┤               ├───────────────────────────────┤
-│ • GPS Geofence Dwell Tracking │               │ • Live Sangareddy Map Radar   │
-│ • Anti-Mock GPS & Root Guard  │               │ • Anomaly & Fraud Flagging    │
-│ • Single-Device Hardware Lock │  API / Cloud  │ • Hospital Roster Scheduling  │
-│ • Random Selfie Liveness Test │ ◄───────────► │ • Shift Policy & Radius Setup │
-│ • Clinical Digital Logbook    │               │ • Geofence Polygon Builder    │
-│ • Live Shift & Break Timer    │               │ • NMC / NAAC Attendance Export│
-└───────────────────────────────┘               └───────────────────────────────┘
-```
+The first idea from the client side: a student must be inside the hospital boundary for **at least ~80% of the shift** for the day to count. The exact rule is still to be confirmed.
 
-1. **Continuous Geofenced Dwell-Time Engine (The 80% Rule)**:
-   - Evaluates whether the student actually stayed inside the hospital compound for **$\ge 80\%$** of the scheduled shift hours (e.g., 336 minutes out of a 420-minute / 7-hour shift).
-   - Allows a configurable break window (e.g., 45 minutes for lunch) that does not penalize their score.
-2. **Hybrid Campus Polygon + Indoor Signal Drift Buffer**:
-   - Custom polygon boundaries cover the entire hospital compound (OPD, Emergency, Physiotherapy blocks, canteen).
-   - Includes a 75m–150m accuracy buffer to account for GPS signal loss in thick concrete hospital wards and basement rehab centers.
-3. **Single-Device Cryptographic Hardware Lock**:
-   - Each student account is bound to a single physical device hardware ID (UUID / Secure Enclave).
-   - Prevents "buddy punching" where a student gives their phone to a friend.
-4. **Surprise Mid-Shift AI Selfie Liveness Challenge**:
-   - At a randomized time during the shift (e.g. between 11:30 AM and 2:30 PM), the app alerts the student with a 7-minute timer to submit a live front-camera selfie inside the hospital ward.
-5. **Digital Clinical Case Logbook (Proof of Practical Work)**:
-   - Students submit a daily log of clinical cases attended, procedures assisted, and supervising doctor/RMO name before checking out.
+## How students might cheat, and what stops it
 
----
+| Cheat | Countermeasure |
+| --- | --- |
+| Sign in, leave, come back | Geofence enter/exit events + periodic location checks give a time-inside-boundary figure for the shift |
+| Staff mark them present | The paper register stops being the source of truth |
+| Fake GPS app | Mock-location detection; flag rooted/developer-mode devices |
+| Give the phone to a friend who goes instead | Random in-shift selfie with face match against the enrolled photo |
+| Log in on someone else's phone | One account bound to one device; rebinding needs admin approval |
+| (Optional, if hospitals allow) | Rotating QR code on a tablet in the ward, scanned during random checks |
 
-## 👥 Engineering Team & Collaboration
+## Hard realities we must design around
 
-- **Akhil Chiluvari**
-- **Shanmuka Priya**
+- **Background apps get killed** on many Android phones (Xiaomi, Vivo, Oppo, Realme), and iOS limits background location. Never rely on continuous GPS; rely on OS geofence events plus checks, and treat missing data explicitly.
+- **GPS is poor inside concrete buildings.** Boundaries need a sensible margin based on reported accuracy — not a margin so large it includes the tea stall across the road.
+- **Privacy law (DPDP Act 2023).** Track only during scheduled shift hours, with written consent and a clear purpose.
+- **No iPhone or Mac on the team.** Android first; iOS builds via Expo's cloud build service; iOS testing deferred.
 
-See [COLLABORATION.md](./COLLABORATION.md) for the team git workflow, module ownership, branch conventions, and conflict-prevention strategies.
+## Docs in this repo
 
----
-
-## 📂 Project Documentation Map
-
-| Document | Purpose |
-| :--- | :--- |
-| **[README.md](./README.md)** | This document. Master project overview and executive summary. |
-| **[PROJECT_BRIEF.md](./PROJECT_BRIEF.md)** | Full client requirements, stakeholder analysis, and cheat vectors. |
-| **[ARCHITECTURE.md](./ARCHITECTURE.md)** | Technical design, database schema, math algorithms, and APIs. |
-| **[COLLABORATION.md](./COLLABORATION.md)** | Team git workflow, module boundaries for Akhil & Shanmuka Priya. |
-| **[AGENTS.md](./AGENTS.md)** | Guidelines, context memory, and rules for AI assistants and contributors. |
-
----
-
-## 🛠️ Tech Stack Overview
-
-- **Student Mobile App**: React Native with Expo (TypeScript) — Native iOS & Android, high UX polish, zero lag.
-- **Placement Officer Command Portal**: Next.js 14+ (App Router), TypeScript, Tailwind CSS, Leaflet/Mapbox GL, Lucide Icons.
-- **Backend & Database**: Node.js / Next.js Server API + PostgreSQL (with PostGIS for spatial queries `ST_Contains`).
+| File | What it holds |
+| --- | --- |
+| [README.md](./README.md) | This overview |
+| [DECISIONS.md](./DECISIONS.md) | Decisions made and proposed, with reasons. Read before choosing any tech or pattern. |
+| [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md) | Questions for the client, and their answers once we have them |
+| [CLAUDE.md](./CLAUDE.md) | Working rules for the coding agent |
