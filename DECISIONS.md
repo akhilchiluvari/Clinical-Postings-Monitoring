@@ -35,7 +35,8 @@ Same pattern as Blurt: our own website, no Play Store.
 ## Tech stack
 
 ### D6. Student app — Accepted (2026-12-05)
-- **Expo** (latest SDK) with **development builds** (not Expo Go), TypeScript strict, **Expo Router**.
+- **Expo SDK 58** (React Native 0.88, React 19.3) with **development builds** (not Expo Go), TypeScript strict, **Expo Router** (routes in `src/app/`). Add native packages with `npx expo install`, never plain `pnpm add`.
+- Local log/offline queue: **expo-sqlite**.
 - UI: **NativeWind** (Tailwind classes) + **Reanimated** for motion, **expo-haptics**.
 - Server state: **TanStack Query**. Small local state: **Zustand**. Forms: **react-hook-form + zod**.
 - Camera, QR scanning, face detection: **react-native-vision-camera** (+ ML Kit face detection).
@@ -60,7 +61,8 @@ apps/web         Placement Officer dashboard
 packages/shared  Types, zod schemas, attendance-rule logic, geo math (used by app, web and tests)
 supabase/        Migrations, RLS policies, edge functions, seed data
 ```
-**pnpm workspaces**. Tests: **Vitest** for shared logic and SQL-facing code.
+**pnpm 10 workspaces** with `nodeLinker: hoisted` (flat node_modules; React Native tooling is most reliable that way). pnpm 12 was tried and failed under Corepack (2026-12-05). TypeScript 6 to match Expo. Tests: **Vitest** for shared logic and SQL-facing code.
+`packages/shared` is consumed as TypeScript source (no build step); Metro and Vitest compile it directly.
 
 ---
 

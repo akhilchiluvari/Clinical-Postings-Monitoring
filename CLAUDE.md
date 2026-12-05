@@ -16,6 +16,12 @@ Working rules for the coding agent on this repo. Project overview: [README.md](.
 - Expo development builds, not Expo Go (D6).
 - Every table has Row Level Security; trusted actions go through Edge Functions (D8).
 
+## Commands and tooling
+- Use `corepack pnpm …` (pnpm isn't on PATH globally). In `apps/mobile`, add native packages with `npx expo install`.
+- Before calling work done: `corepack pnpm test`, `corepack pnpm typecheck`, and in `apps/mobile` also `npx expo lint`.
+- Build the APK with `corepack pnpm --filter mobile build:android`. On Windows, don't run Gradle by hand: the script carries the workarounds listed in README "Running it". Gradle needs network and loopback, so run it outside the tool sandbox. Don't leave a shell `cd`'d inside `apps/mobile/android`, or prebuild fails with EBUSY.
+- `apps/mobile/AGENTS.md` holds Expo's own guidance: Expo APIs change every SDK, so check the versioned docs (SDK 58) rather than memory.
+
 ## Keeping context current
 - When a decision is made or changed, update DECISIONS.md in the same change, with date and reason.
 - When the client answers a question, record it in OPEN_QUESTIONS.md.

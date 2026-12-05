@@ -1,0 +1,80 @@
+import type { LatLng } from '@cpm/shared';
+import * as Location from 'expo-location';
+
+import { getSetting, recordEvent, setSetting } from './store';
+import { GEOFENCE_TASK, LOCATION_TASK } from './tasks';
+
+export interface FieldTestConfig {
+  center: LatLng;
+  radiusMeters: number;
+  intervalSeconds: number;
+  startedAt: number;
+}
+
+const CONFIG_KEY = 'config';
+
+export type PermissionProblem = 'foreground-denied' | 'background-denied' | null;
+
+/** Asks for location permission in the order Android requires: foreground first, then "Allow all the time". */
+export async function ensurePermissions(): Promise<PermissionProblem> {
+  const foreground = await Location.requestForegroundPermissionsAsync();
+  if (foreground.status !== Location.PermissionStatus.GRANTED) return 'foreground-denied';
+  const background = await Location.requestBackgroundPermissionsAsync();
+  if (background.status !== Location.PermissionStatus.GRANTED) return 'background-denied';
+  return null;
+}
+
+export async function currentPosition(): Promise<Location.LocationObject> {
+  return Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+}
+
+export async function startFieldTest(config: Omit<FieldTestConfig, 'startedAt'>): Promise<FieldTestConfig> {
+  await stopFieldTest('restart');
+  const full: FieldTestConfig = { ...config, startedAt: Date.now() };
+  await setSetting(CONFIG_KEY, full);
+
+  await Location.startLocationUpdatesAsync(LOCATION_TASK, {
+    accuracy: Location.Accuracy.High,
+    timeInterval: config.intervalSeconds * 1000,
+    distanceInterval: 0,
+    pausesUpdatesAutomatically: false,
+    foregroundService: {
+      notificationTitle: 'Location test is running',
+      notificationBody: 'Recording location for the background test. Open the app and tap Stop to end it.',
+      notificationColor: '#1F4E79',
+    },
+  });
+  await Location.startGeofencingAsync(GEOFENCE_TASK, [
+    {
+      identifier: 'test-site',
+      latitude: config.center.latitude,
+      longitude: config.center.longitude,
+      radius: config.radiusMeters,
+      notifyOnEnter: true,
+      notifyOnExit: true,
+    },
+  ]);
+  await recordEvent('start', `radius ${config.radiusMeters} m, every ${config.intervalSeconds} s`);
+  return full;
+}
+
+export async function stopFieldTest(reason = 'stopped'): Promise<void> {
+  let stoppedSomething = false;
+  if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) {
+    await Location.stopLocationUpdatesAsync(LOCATION_TASK);
+    stoppedSomething = true;
+  }
+  if (await Location.hasStartedGeofencingAsync(GEOFENCE_TASK)) {
+    await Location.stopGeofencingAsync(GEOFENCE_TASK);
+    stoppedSomething = true;
+  }
+  if (stoppedSomething) await recordEvent('stop', reason);
+}
+
+export async function isFieldTestRunning(): Promise<boolean> {
+  return Location.hasStartedLocationUpdatesAsync(LOCATION_TASK);
+}
+
+export async function loadConfig(): Promise<FieldTestConfig | null> {
+  return getSetting<FieldTestConfig>(CONFIG_KEY);
+}

@@ -2,7 +2,38 @@
 
 An app that tells the Placement Officer, with evidence, whether a student actually spent their clinical posting at the hospital.
 
-**Status:** Planning. No code yet. Most client answers are in; a few follow-ups are open (see [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md)). Tech stack chosen (see [DECISIONS.md](./DECISIONS.md)).
+**Status:** Field-testing background location on real Android phones ([docs/field-test.md](./docs/field-test.md)). The monorepo, the shared attendance maths (with tests) and a one-screen test app exist; no backend or dashboard yet. A few client follow-ups are open ([OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md)).
+
+## Running it
+
+Needs Node 22+ and Corepack (bundled with Node). On Windows, Android builds also need Android Studio (for its SDK and bundled JDK).
+
+```bash
+corepack pnpm install          # install everything
+corepack pnpm test             # shared logic tests
+corepack pnpm typecheck        # all packages
+
+# Android release APK → apps/mobile/dist/location-test.apk
+corepack pnpm --filter mobile build:android
+```
+
+**Windows one-time setup** (each fixes a real failure we hit; details in `apps/mobile/scripts/build-android.mjs` and `apps/mobile/plugins/with-windows-native-build.js`):
+
+- Keep the repo at a short path without spaces (we use `C:\dev\clinical-postings`). C++ build paths otherwise exceed 260 characters.
+- Enable Windows long paths: `HKLM\SYSTEM\CurrentControlSet\Control\FileSystem\LongPathsEnabled = 1`.
+- Give the Android SDK a space-free path. The script uses `C:\dev\android-sdk` if it exists:
+  `New-Item -ItemType Junction -Path C:\dev\android-sdk -Target "$env:LOCALAPPDATA\Android\Sdk"`
+- Install **CMake 3.31.6** in the SDK (Android Studio → SDK Manager → SDK Tools → Show Package Details). The default 3.22.1 ships a ninja that can't handle long paths.
+- The script also works around a Java "Unable to establish loopback connection" bug on some Windows builds.
+
+The release APK is signed with the debug key — fine for testing; a real release keystore is needed before distributing to students.
+
+`apps/mobile/android/` is generated — never edit it by hand; change `app.json` or config plugins instead.
+
+| Path | What |
+| --- | --- |
+| `packages/shared` | Geofence maths, dwell-time and attendance-band logic. Pure TypeScript, tested. |
+| `apps/mobile` | Expo student app. Currently the background-location field test. |
 
 ## Client
 
@@ -52,3 +83,4 @@ Attendance rules are set by the Placement Officer in the dashboard, not in code.
 | [CLAUDE.md](./CLAUDE.md) | Working rules for the coding agent |
 | [docs/consent/](./docs/consent/) | Draft student and guardian consent letters (need university review) |
 | [templates/](./templates/) | Student details spreadsheet for the Placement Officer to fill in |
+| [docs/field-test.md](./docs/field-test.md) | How to run the background-location test on phones, and its results |
