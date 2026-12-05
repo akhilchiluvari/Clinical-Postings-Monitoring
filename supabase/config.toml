@@ -1,0 +1,47 @@
+# Supabase CLI configuration (local development stack).
+# Reference: https://supabase.com/docs/guides/local-development/cli/config
+# Only settings we care about are listed; everything else uses the CLI defaults.
+
+project_id = "clinical-postings"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+# PostGIS lives in the "extensions" schema.
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+# Keep equal to the hosted project's Postgres major version
+# (Dashboard -> Project Settings -> Infrastructure).
+major_version = 17
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
+
+[studio]
+enabled = true
+port = 54323
+
+[storage]
+enabled = true
+file_size_limit = "5MiB"
+
+[auth]
+enabled = true
+# Vite dev server for apps/web.
+site_url = "http://localhost:5173"
+additional_redirect_urls = []
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+# Nobody signs themselves up. Student accounts (roll number + password, D14) and
+# admin accounts are created with the service role (Edge Function / dashboard).
+enable_signup = false
+
+[auth.email]
+enable_signup = false
+enable_confirmations = false

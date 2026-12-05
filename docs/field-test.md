@@ -23,7 +23,7 @@ At least one of each, ideally the oldest/cheapest models students use:
    - Tap **Battery settings** and allow the app to ignore battery optimisation.
    - Tap **Extra steps for this brand** and follow the page for that phone (autostart, "no restrictions", lock in recents).
 2. Stand inside the test location and tap **Use my current location**. Leave radius 100 m and readings every 60 s.
-3. Tap **Start test**. A "Location test is running" notification should appear.
+3. Tap **Start test**. Allow notifications if asked (Android 13+). A "Location test is running" notification should appear.
 4. Lock the phone and use it normally for **at least 6 hours**. Walk outside the boundary at least once for 10+ minutes, and note when.
 5. Open the app, check **Results**, tap **Share results** and send the text to Akhil. Then **Stop test**.
 
@@ -41,6 +41,8 @@ Repeat a second time on each brand, but **swipe the app away from recent apps** 
 ## Record results here
 | Date | Phone (brand, model, Android version) | Swiped away? | Readings % | Longest silence | Geofence events OK? | Battery drop | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-12-05 | OnePlus Nord 2 (DN2101), Android 13 | No (12 min, screen off, forced deep doze over adb) | 118% (13 of ~11) | 1 min | enter logged; no walk-out yet | n/a (USB) | Indoors, still. Median accuracy 56 m; 94.9% inside a 100 m circle. Battery optimisation off. |
+| 2026-12-05 | OnePlus Nord 2 (DN2101), Android 13 | Yes, then 6 min forced deep doze | 111% (20 of ~18 total) | 1 min | — | n/a (USB) | Process and foreground service survived the swipe. Short adb test only: still needs a real 6-hour unplugged run with a walk outside. Found: app did not ask for notification permission (fixed in code, not yet in the APK). |
 | | | | | | | | |
 
 ## If a brand fails

@@ -8,6 +8,12 @@ Client: Narendra Santosh Kumar (Placement Officer). Answers below were given by 
 - **Consent letters.** Drafts in [docs/consent/](./docs/consent/) need review by the university (ideally someone with legal knowledge) before use. (confirm)
 - **App name (F6).** Shortlist below; Narendra Sir to pick. (confirm)
 - **Who assigns postings (Q6).** Placement Officer for now. (confirm)
+- **Rule defaults in the attendance engine (2026-12-05).** `packages/shared` currently assumes the following; each should become an admin setting if Narendra Sir wants it different. (confirm)
+  - A day fully covered by an approved exception (e.g. outreach camp) shows as **excused** (no credit, like a holiday), not as present.
+  - The "data gap" flag fires when the phone goes silent for longer than the policy's max gap, even over lunch.
+  - Holidays and leave for night shifts are matched on the shift's **start** date. Leave is whole days only; part-day absences go through exceptions.
+  - A selfie/QR check answered after its response window counts as **missed**.
+  - If an exception type allows both an alternate site and excused time, the alternate site is used when one is given.
 
 ## Follow-ups (answered 2026-12-05)
 - **F1. Off-site duty.** Possibly. Must be configurable: admin-defined exception types, pre-scheduled or requested by the student and approved. The platform must handle exceptional cases flexibly.

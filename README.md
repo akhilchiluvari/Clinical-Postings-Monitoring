@@ -2,7 +2,7 @@
 
 An app that tells the Placement Officer, with evidence, whether a student actually spent their clinical posting at the hospital.
 
-**Status:** Field-testing background location on real Android phones ([docs/field-test.md](./docs/field-test.md)). The monorepo, the shared attendance maths (with tests) and a one-screen test app exist; no backend or dashboard yet. A few client follow-ups are open ([OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md)).
+**Status:** Background location passed a short adb test on a OnePlus Nord 2 (doze and swipe-away); full 6-hour runs on more brands still pending ([docs/field-test.md](./docs/field-test.md)). Built so far: the full attendance engine in `packages/shared` (tested), the Supabase schema with RLS (written, not yet run against a database), and the Placement Officer dashboard on local mock data. Not yet built: the real student app (login, check-in, selfie/QR checks), Edge Functions, and connecting the dashboard to Supabase. Client follow-ups: [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md).
 
 ## Running it
 
@@ -32,8 +32,10 @@ The release APK is signed with the debug key — fine for testing; a real releas
 
 | Path | What |
 | --- | --- |
-| `packages/shared` | Geofence maths, dwell-time and attendance-band logic. Pure TypeScript, tested. |
+| `packages/shared` | Attendance engine: geofence maths, dwell time, policy resolution, shift schedules, exceptions and the daily result. Pure TypeScript, tested. |
 | `apps/mobile` | Expo student app. Currently the background-location field test. |
+| `apps/web` | Placement Officer dashboard (Vite + React). Runs on localStorage mock data for now: `corepack pnpm --filter web dev`. |
+| `supabase` | Database migrations, RLS policies and placeholder seed data. See `supabase/README.md`. |
 
 ## Client
 

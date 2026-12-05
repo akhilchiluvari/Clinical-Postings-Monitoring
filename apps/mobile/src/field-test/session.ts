@@ -1,5 +1,6 @@
 import type { LatLng } from '@cpm/shared';
 import * as Location from 'expo-location';
+import { PermissionsAndroid, Platform } from 'react-native';
 
 import { getSetting, recordEvent, setSetting } from './store';
 import { GEOFENCE_TASK, LOCATION_TASK } from './tasks';
@@ -21,7 +22,21 @@ export async function ensurePermissions(): Promise<PermissionProblem> {
   if (foreground.status !== Location.PermissionStatus.GRANTED) return 'foreground-denied';
   const background = await Location.requestBackgroundPermissionsAsync();
   if (background.status !== Location.PermissionStatus.GRANTED) return 'background-denied';
+  await ensureNotificationPermission();
   return null;
+}
+
+/**
+ * Android 13+ hides the "tracking is on" notification unless the app may post notifications, and
+ * D15 requires that notification to be visible whenever tracking runs. Found on a OnePlus Nord 2
+ * (Android 13) field test, 2026-12-05. Not blocking: tracking itself still works without it.
+ * iOS shows its own location indicator, so nothing is needed there.
+ */
+async function ensureNotificationPermission(): Promise<void> {
+  if (Platform.OS !== 'android' || Number(Platform.Version) < 33) return;
+  const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
+  if (await PermissionsAndroid.check(permission)) return;
+  await PermissionsAndroid.request(permission);
 }
 
 export async function currentPosition(): Promise<Location.LocationObject> {

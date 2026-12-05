@@ -100,6 +100,62 @@ describe('computeDwell', () => {
   });
 });
 
+describe('computeDwell with exceptions', () => {
+  const camp: LatLng = { latitude: 17.7, longitude: 78.08 }; // ~9 km from the hospital
+  const campSite = { boundary: { kind: 'circle' as const, center: camp, radiusMeters: 100 }, maxAccuracyMarginMeters: 50 };
+
+  it('judges readings against an alternate site during its interval', () => {
+    // Hospital 0–40, camp 40–80 (approved), hospital again 80–100.
+    const samples = [...every5(0, 40, centre), ...every5(40, 80, camp), ...every5(80, 100, centre)];
+    const result = computeDwell({ ...base, samples, siteOverrides: [{ start: 40 * MIN, end: 80 * MIN, site: campSite }] });
+    expect(result.insideMs).toBe(100 * MIN);
+    expect(result.percentInside).toBe(100);
+    // Without the override the camp time is outside.
+    expect(computeDwell({ ...base, samples }).insideMs).toBe(60 * MIN);
+  });
+
+  it('splits a reading that spans a site change', () => {
+    // One reading at the hospital at minute 35 vouches until 45; the camp starts at 40.
+    const samples = [...every5(0, 40, centre), ...every5(45, 100, camp)];
+    const result = computeDwell({ ...base, samples, siteOverrides: [{ start: 40 * MIN, end: 100 * MIN, site: campSite }] });
+    expect(result.insideMs).toBe(95 * MIN);
+    expect(result.outsideMs).toBe(5 * MIN);
+  });
+
+  it('lets the later override win where overrides overlap', () => {
+    const samples = every5(0, 100, camp);
+    const result = computeDwell({
+      ...base,
+      samples,
+      siteOverrides: [
+        { start: 0, end: 60 * MIN, site: campSite },
+        { start: 30 * MIN, end: 50 * MIN, site: base.site },
+      ],
+    });
+    expect(result.insideMs).toBe(40 * MIN);
+  });
+
+  it('removes excused time from both sides of the ratio and reports it apart from breaks', () => {
+    const samples = [...every5(0, 50, centre), ...every5(50, 100, far)];
+    const result = computeDwell({
+      ...base,
+      samples,
+      breaks: [{ start: 40 * MIN, end: 60 * MIN }],
+      excused: [{ start: 50 * MIN, end: 100 * MIN }],
+    });
+    expect(result.breakMs).toBe(20 * MIN);
+    expect(result.excusedMs).toBe(40 * MIN);
+    expect(result.scheduledMs).toBe(40 * MIN);
+    expect(result.percentInside).toBe(100);
+  });
+
+  it('reports when the student was first inside', () => {
+    const samples = [...every5(0, 20, far), ...every5(20, 100, centre)];
+    expect(computeDwell({ ...base, samples }).firstInsideAt).toBe(20 * MIN);
+    expect(computeDwell({ ...base, samples: every5(0, 100, far) }).firstInsideAt).toBeNull();
+  });
+});
+
 describe('classifyDay', () => {
   const bands: AttendanceBand[] = [
     { label: 'Half day', minPercent: 75, credit: 0.5 },

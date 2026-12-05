@@ -34,3 +34,8 @@ export interface TimeWindow {
   start: number;
   end: number;
 }
+
+/** A period during which samples are judged against a particular site (e.g. approved off-site duty). */
+export interface SiteInterval extends TimeWindow {
+  site: Site;
+}

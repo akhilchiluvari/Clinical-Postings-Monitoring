@@ -1,5 +1,6 @@
 import { isSampleInside } from './geo';
-import type { PresenceSample, Site, TimeWindow } from './types';
+import { clipAndMerge, clipWindow, overlapMs, totalMs } from './intervals';
+import type { PresenceSample, Site, SiteInterval, TimeWindow } from './types';
 
 export interface DwellInput {
   /** Readings in any order; readings outside the shift are used only to carry state into it. */
@@ -7,7 +8,18 @@ export interface DwellInput {
   shift: TimeWindow;
   /** Excused periods (lunch, approved breaks). Excluded from both the numerator and denominator. */
   breaks: readonly TimeWindow[];
+  /** The site the student must be inside, except where `siteOverrides` says otherwise. */
   site: Site;
+  /**
+   * Periods judged against a different site, e.g. approved off-site duty at an outreach camp.
+   * Where entries overlap, the later entry in the list wins.
+   */
+  siteOverrides?: readonly SiteInterval[];
+  /**
+   * Excused periods from approved exceptions. Like breaks they leave both sides of the ratio,
+   * but they are reported separately. Time that is both a break and excused counts as break.
+   */
+  excused?: readonly TimeWindow[];
   /** A reading vouches for the student's whereabouts for at most this long. Beyond it, time is unknown. */
   maxGapMs: number;
   /**
@@ -25,12 +37,16 @@ export interface DwellResult {
   /** Time covered by mock-location readings. Never counted as inside. */
   suspectMs: number;
   breakMs: number;
-  /** Shift length minus breaks. */
+  /** Excused time that isn't already break time. */
+  excusedMs: number;
+  /** Shift length minus breaks and excused time. */
   scheduledMs: number;
   /** Share of judged time spent inside, 0–100. Null when there is no judged time. */
   percentInside: number | null;
   /** Longest stretch without any reading, inside the shift. */
   longestGapMs: number;
+  /** Start of the first stretch inside the site during the shift, or null if never inside. */
+  firstInsideAt: number | null;
 }
 
 type State = 'inside' | 'outside' | 'unknown' | 'suspect';
@@ -39,36 +55,41 @@ interface Segment extends TimeWindow {
   state: State;
 }
 
-function overlap(a: TimeWindow, b: TimeWindow): number {
-  return Math.max(0, Math.min(a.end, b.end) - Math.max(a.start, b.start));
+/** Duration of `segment` inside the shift but outside every excluded window. */
+function countableMs(segment: TimeWindow, shift: TimeWindow, excluded: readonly TimeWindow[]): number {
+  const clipped = clipWindow(segment, shift);
+  if (!clipped) return 0;
+  return clipped.end - clipped.start - excluded.reduce((sum, w) => sum + overlapMs(clipped, w), 0);
 }
 
-/** Clips windows to the shift, sorts them and merges overlaps. */
-function normalizeBreaks(breaks: readonly TimeWindow[], shift: TimeWindow): TimeWindow[] {
-  const clipped = breaks
-    .map((b) => ({ start: Math.max(b.start, shift.start), end: Math.min(b.end, shift.end) }))
-    .filter((b) => b.end > b.start)
-    .sort((a, b) => a.start - b.start);
-  const merged: TimeWindow[] = [];
-  for (const b of clipped) {
-    const last = merged.at(-1);
-    if (last && b.start <= last.end) last.end = Math.max(last.end, b.end);
-    else merged.push({ ...b });
+/** Which site applies when, across the whole shift. Later overrides win where they overlap. */
+function siteTimeline(shift: TimeWindow, site: Site, overrides: readonly SiteInterval[]): SiteInterval[] {
+  let timeline: SiteInterval[] = [{ start: shift.start, end: shift.end, site }];
+  for (const override of overrides) {
+    const clipped = clipWindow(override, shift);
+    if (!clipped) continue;
+    const next: SiteInterval[] = [];
+    for (const piece of timeline) {
+      if (piece.end <= clipped.start || piece.start >= clipped.end) {
+        next.push(piece);
+        continue;
+      }
+      if (piece.start < clipped.start) next.push({ start: piece.start, end: clipped.start, site: piece.site });
+      if (piece.end > clipped.end) next.push({ start: clipped.end, end: piece.end, site: piece.site });
+    }
+    next.push({ ...clipped, site: override.site });
+    timeline = next.sort((a, b) => a.start - b.start);
   }
-  return merged;
+  return timeline;
 }
 
-/** Duration of `segment` inside the shift but outside every break. */
-function countableMs(segment: TimeWindow, shift: TimeWindow, breaks: readonly TimeWindow[]): number {
-  const inShift = overlap(segment, shift);
-  if (inShift === 0) return 0;
-  const clipped = { start: Math.max(segment.start, shift.start), end: Math.min(segment.end, shift.end) };
-  return inShift - breaks.reduce((sum, b) => sum + overlap(clipped, b), 0);
-}
-
-/** Turns readings into a timeline: each reading holds its state until the next one, up to maxGapMs. */
+/**
+ * Turns readings into a timeline: each reading holds its state until the next one, up to maxGapMs.
+ * A reading's stretch is split wherever the applicable site changes, and judged against each.
+ */
 function buildSegments(input: DwellInput): Segment[] {
-  const { shift, maxGapMs, site } = input;
+  const { shift, maxGapMs } = input;
+  const sites = siteTimeline(shift, input.site, input.siteOverrides ?? []);
   const sorted = [...input.samples].sort((a, b) => a.at - b.at);
   const segments: Segment[] = [];
   let cursor = shift.start;
@@ -81,8 +102,15 @@ function buildSegments(input: DwellInput): Segment[] {
 
     const start = Math.max(sample.at, shift.start);
     if (start > cursor) segments.push({ start: cursor, end: start, state: 'unknown' });
-    const state: State = sample.mocked ? 'suspect' : isSampleInside(sample, site) ? 'inside' : 'outside';
-    segments.push({ start, end: validUntil, state });
+    if (sample.mocked) {
+      segments.push({ start, end: validUntil, state: 'suspect' });
+    } else {
+      for (const piece of sites) {
+        const part = clipWindow({ start, end: validUntil }, piece);
+        if (!part) continue;
+        segments.push({ ...part, state: isSampleInside(sample, piece.site) ? 'inside' : 'outside' });
+      }
+    }
     cursor = Math.max(cursor, validUntil);
   }
   if (cursor < shift.end) segments.push({ start: cursor, end: shift.end, state: 'unknown' });
@@ -92,17 +120,21 @@ function buildSegments(input: DwellInput): Segment[] {
 /** Works out how much of a shift the student spent inside the site. Pure and deterministic. */
 export function computeDwell(input: DwellInput): DwellResult {
   const { shift } = input;
-  const breaks = normalizeBreaks(input.breaks, shift);
+  const breaks = clipAndMerge(input.breaks, shift);
+  const excluded = clipAndMerge([...breaks, ...(input.excused ?? [])], shift);
   const totals: Record<State, number> = { inside: 0, outside: 0, unknown: 0, suspect: 0 };
   let longestGapMs = 0;
+  let firstInsideAt: number | null = null;
 
   for (const segment of buildSegments(input)) {
-    totals[segment.state] += countableMs(segment, shift, breaks);
+    totals[segment.state] += countableMs(segment, shift, excluded);
     if (segment.state === 'unknown') longestGapMs = Math.max(longestGapMs, segment.end - segment.start);
+    if (segment.state === 'inside' && firstInsideAt === null) firstInsideAt = segment.start;
   }
 
-  const breakMs = breaks.reduce((sum, b) => sum + (b.end - b.start), 0);
-  const scheduledMs = Math.max(0, shift.end - shift.start - breakMs);
+  const breakMs = totalMs(breaks);
+  const excusedMs = totalMs(excluded) - breakMs;
+  const scheduledMs = Math.max(0, shift.end - shift.start - breakMs - excusedMs);
   const judgedMs = input.unknownCountsAs === 'excluded' ? scheduledMs - totals.unknown : scheduledMs;
 
   return {
@@ -111,8 +143,11 @@ export function computeDwell(input: DwellInput): DwellResult {
     unknownMs: totals.unknown,
     suspectMs: totals.suspect,
     breakMs,
+    excusedMs,
     scheduledMs,
-    percentInside: judgedMs > 0 ? (totals.inside / judgedMs) * 100 : null,
+    // Multiply before dividing so whole-number percentages (exactly 80%) come out exact.
+    percentInside: judgedMs > 0 ? (totals.inside * 100) / judgedMs : null,
     longestGapMs,
+    firstInsideAt,
   };
 }
