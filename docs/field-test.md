@@ -43,6 +43,7 @@ Repeat a second time on each brand, but **swipe the app away from recent apps** 
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-05 | OnePlus Nord 2 (DN2101), Android 13 | No (12 min, screen off, forced deep doze over adb) | 118% (13 of ~11) | 1 min | enter logged; no walk-out yet | n/a (USB) | Indoors, still. Median accuracy 56 m; 94.9% inside a 100 m circle. Battery optimisation off. |
 | 2026-12-05 | OnePlus Nord 2 (DN2101), Android 13 | Yes, then 6 min forced deep doze | 111% (20 of ~18 total) | 1 min | — | n/a (USB) | Process and foreground service survived the swipe. Short adb test only: still needs a real 6-hour unplugged run with a walk outside. Found: app did not ask for notification permission (fixed in code, not yet in the APK). |
+| 2026-12-05 | OnePlus Nord 2 (DN2101), Android 13 | Continuation of the run above, on USB | 46 readings in 40 min | 1 min | — | n/a (USB) | Run was stopped with the Stop button at 12:30. Found: after a stop, the results screen kept counting expected readings up to "now" (showed "46 of ~1711", "silent 27 h") — fixed 2026-12-06 so reports end at the stop time. |
 | | | | | | | | |
 
 ## If a brand fails

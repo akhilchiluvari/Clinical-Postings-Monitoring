@@ -7,6 +7,7 @@
  * dashboard only adds display fields (names, sort order) on top.
  */
 import type {
+  ApprovedLeave as SharedApprovedLeave,
   AttendanceBand,
   AttendancePolicy,
   ExceptionType as SharedExceptionType,
@@ -104,6 +105,28 @@ export interface ExceptionType extends SharedExceptionType {
   studentCanRequest: boolean;
 }
 
+/** Approved leave for one student: whole IST days, both ends inclusive. */
+export interface StudentLeave extends SharedApprovedLeave {
+  studentId: Id;
+  reason: string;
+}
+
+export type ExceptionRequestStatus = 'requested' | 'approved' | 'rejected';
+
+/** A request (or admin-scheduled exception) for a student or a whole batch / org unit. */
+export interface ExceptionRequest extends Entity {
+  target: PostingTarget;
+  typeId: Id;
+  /** UTC ISO-8601 timestamp (D16); displayed in IST. */
+  startsAt: string;
+  /** UTC ISO-8601 timestamp (D16); displayed in IST. */
+  endsAt: string;
+  reason: string;
+  status: ExceptionRequestStatus;
+  /** UTC ISO-8601 time of the last approve / reject, null while requested. */
+  decidedAt: string | null;
+}
+
 export type CustomFieldType = 'text' | 'number' | 'date' | 'select';
 
 export interface CustomFieldDef extends Entity {
@@ -141,6 +164,8 @@ export interface CollectionMap {
   policyAssignments: PolicyAssignment;
   holidays: Holiday;
   exceptionTypes: ExceptionType;
+  leaves: StudentLeave;
+  exceptionRequests: ExceptionRequest;
   customFields: CustomFieldDef;
   students: Student;
 }

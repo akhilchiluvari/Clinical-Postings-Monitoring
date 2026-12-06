@@ -31,7 +31,10 @@ function median(values: number[]): number | null {
   return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
-export function buildReport(config: FieldTestConfig, samples: StoredSample[], now: number): FieldTestReport {
+export function buildReport(config: FieldTestConfig, samples: StoredSample[], generatedAt: number): FieldTestReport {
+  // A stopped run ends at its stop time. Measuring to "now" made a 40-minute run stopped the
+  // day before read as "46 of ~1711 readings, silent 27 h" (OnePlus test, 2026-12-06).
+  const now = Math.min(generatedAt, config.stoppedAt ?? generatedAt);
   const intervalMs = config.intervalSeconds * 1000;
   const gapThreshold = intervalMs * 3;
   const times = [config.startedAt, ...samples.map((s) => s.at), now];
@@ -46,11 +49,11 @@ export function buildReport(config: FieldTestConfig, samples: StoredSample[], no
 
   return {
     config,
-    generatedAt: now,
+    generatedAt,
     durationMs: now - config.startedAt,
     sampleCount: samples.length,
     expectedSampleCount: Math.floor((now - config.startedAt) / intervalMs),
-    lastSampleAgeMs: last ? now - last.at : null,
+    lastSampleAgeMs: last ? generatedAt - last.at : null,
     mockedCount: samples.filter((s) => s.mocked).length,
     medianAccuracyMeters: median(samples.map((s) => s.accuracyMeters).filter((a): a is number => a !== null)),
     batteryStart: batteries[0] ?? null,

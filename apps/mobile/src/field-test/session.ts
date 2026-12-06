@@ -10,6 +10,8 @@ export interface FieldTestConfig {
   radiusMeters: number;
   intervalSeconds: number;
   startedAt: number;
+  /** Set when the tester stops the run; reports end here instead of "now". */
+  stoppedAt?: number;
 }
 
 const CONFIG_KEY = 'config';
@@ -83,7 +85,12 @@ export async function stopFieldTest(reason = 'stopped'): Promise<void> {
     await Location.stopGeofencingAsync(GEOFENCE_TASK);
     stoppedSomething = true;
   }
-  if (stoppedSomething) await recordEvent('stop', reason);
+  if (stoppedSomething) {
+    await recordEvent('stop', reason);
+    // Remember when the run ended so the report stops counting "expected" readings after it.
+    const config = await getSetting<FieldTestConfig>(CONFIG_KEY);
+    if (config && reason !== 'restart') await setSetting(CONFIG_KEY, { ...config, stoppedAt: Date.now() });
+  }
 }
 
 export async function isFieldTestRunning(): Promise<boolean> {

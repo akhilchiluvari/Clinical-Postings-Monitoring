@@ -3,23 +3,29 @@ import {
   BarChart3,
   Building2,
   CalendarClock,
+  CalendarDays,
+  ClipboardList,
   GraduationCap,
   LayoutDashboard,
   Network,
   RotateCcw,
+  ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
 import { useEffect, useState, type ComponentType, type JSX } from 'react';
 import { useResetMockData } from '../../data';
 import { formatNowIst } from '../../lib/time';
 
-type NavPath = '/' | '/org' | '/hospitals' | '/shifts' | '/policies' | '/students' | '/reports';
+type NavPath = '/' | '/org' | '/hospitals' | '/shifts' | '/postings' | '/calendar' | '/exceptions' | '/policies' | '/students' | '/reports';
 
 const NAV: { to: NavPath; label: string; icon: ComponentType<{ className?: string }>; exact?: boolean }[] = [
   { to: '/', label: 'Today', icon: LayoutDashboard, exact: true },
   { to: '/org', label: 'Org structure', icon: Network },
   { to: '/hospitals', label: 'Hospitals', icon: Building2 },
   { to: '/shifts', label: 'Shifts', icon: CalendarClock },
+  { to: '/postings', label: 'Postings', icon: ClipboardList },
+  { to: '/calendar', label: 'Calendar', icon: CalendarDays },
+  { to: '/exceptions', label: 'Exceptions', icon: ShieldAlert },
   { to: '/policies', label: 'Policies', icon: ShieldCheck },
   { to: '/students', label: 'Students', icon: GraduationCap },
   { to: '/reports', label: 'Reports', icon: BarChart3 },

@@ -2,7 +2,8 @@ import type { Repository } from './repository';
 import { createSeed, type SeedData } from './seed';
 import type { CollectionMap, CollectionName, Id } from './types';
 
-const STORAGE_KEY = 'cpm.dashboard.mock.v2';
+// v3: added leaves and exceptionRequests.
+const STORAGE_KEY = 'cpm.dashboard.mock.v3';
 /** Small delay so loading states are visible and behave like a network call. */
 const LATENCY_MS = 120;
 

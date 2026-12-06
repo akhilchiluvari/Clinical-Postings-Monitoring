@@ -116,6 +116,24 @@ export function createSeed(): SeedData {
     };
   });
 
+  const leaves: SeedData['leaves'] = [
+    { id: 'leave-1', studentId: 'student-002', startDate: addDays(today, 3), endDate: addDays(today, 4), reason: 'Placeholder reason' },
+  ];
+
+  const exceptionRequests: SeedData['exceptionRequests'] = [
+    {
+      id: 'exc-req-1',
+      target: { kind: 'student', studentId: 'student-001' },
+      typeId: 'exc-errand',
+      // 10:00–12:00 IST two days from now, stored as UTC (D16).
+      startsAt: `${addDays(today, 2)}T04:30:00.000Z`,
+      endsAt: `${addDays(today, 2)}T06:30:00.000Z`,
+      reason: 'Placeholder request',
+      status: 'requested',
+      decidedAt: null,
+    },
+  ];
+
   return {
     orgUnits,
     hospitals,
@@ -127,6 +145,8 @@ export function createSeed(): SeedData {
     policyAssignments,
     holidays,
     exceptionTypes,
+    leaves,
+    exceptionRequests,
     customFields,
     students,
   };
