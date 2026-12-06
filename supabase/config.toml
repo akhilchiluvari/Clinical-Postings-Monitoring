@@ -45,3 +45,38 @@ enable_signup = false
 [auth.email]
 enable_signup = false
 enable_confirmations = false
+
+# -----------------------------------------------------------------------------
+# Edge Functions (supabase/functions). All share functions/deno.json, whose import
+# map resolves packages/shared (extensionless imports) and npm/jsr packages.
+# Secrets they read: SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY
+# (provided by the platform), plus optional CRON_SECRET, MAX_CHECK_ACCURACY_M,
+# ALLOWED_ORIGINS (see functions/_shared).
+# -----------------------------------------------------------------------------
+
+# No session exists yet at first login: the function verifies the password itself.
+[functions.first-login]
+verify_jwt = false
+import_map = "./functions/deno.json"
+
+[functions.admin-create-students]
+verify_jwt = true
+import_map = "./functions/deno.json"
+
+[functions.check-in]
+verify_jwt = true
+import_map = "./functions/deno.json"
+
+[functions.check-out]
+verify_jwt = true
+import_map = "./functions/deno.json"
+
+[functions.upload-evidence]
+verify_jwt = true
+import_map = "./functions/deno.json"
+
+# Called by cron with the service-role key or x-cron-secret; checked in the function
+# (new-style sb_secret_ keys are not JWTs, so the gateway check is off).
+[functions.compute-daily]
+verify_jwt = false
+import_map = "./functions/deno.json"

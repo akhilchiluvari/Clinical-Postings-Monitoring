@@ -1,82 +1,98 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  AppState,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  Share,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { CheckInRequestSchema, CheckOutRequestSchema, type CheckInRejectionReason, type CheckOutRejectionReason } from '@cpm/shared';
+import { Link, router } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, AppState, RefreshControl, ScrollView, Text, View } from 'react-native';
+import type { LocationObject } from 'expo-location';
 
-import {
-  askToIgnoreBatteryOptimization,
-  openAppSettings,
-  openDontKillMyApp,
-  readPhoneStatus,
-  type PhoneStatus,
-} from '@/field-test/phone-setup';
-import { buildReport, exportText, type FieldTestReport } from '@/field-test/report';
-import {
-  currentPosition,
-  ensurePermissions,
-  isFieldTestRunning,
-  loadConfig,
-  startFieldTest,
-  stopFieldTest,
-  type FieldTestConfig,
-} from '@/field-test/session';
-import { clearLog, readEvents, readSamples, type LogEvent } from '@/field-test/store';
-import type { LatLng } from '@cpm/shared';
+import { api, isMockApi, type TodayView } from '@/api';
+import { mockEndShiftSoon, mockMoveShiftToNow, mockReset } from '@/api/mock';
+import { useAuth, useSession } from '@/auth/context';
+import { getInstallId } from '@/auth/storage';
+import { formatDuration, formatLocalDate, formatTime } from '@/lib/time';
+import { currentFix, ensureTrackingPermissions } from '@/tracking/permissions';
+import { enqueueSamples, pendingCounts } from '@/tracking/queue';
+import { reconcileTracking, startShiftTracking, stopShiftTracking, trackingStatus, type TrackingStatus } from '@/tracking/tracker';
+import { flushEvidence } from '@/tracking/upload';
+import { Button, Card, Notice, Row, errorMessage, styles } from '@/ui/kit';
 
-const REFRESH_MS = 15_000;
+const REFRESH_MS = 30_000;
 
-function formatDuration(ms: number): string {
-  const totalMinutes = Math.round(ms / 60_000);
-  const h = Math.floor(totalMinutes / 60);
-  const m = totalMinutes % 60;
-  return h > 0 ? `${h} h ${m} min` : `${m} min`;
+const CHECK_IN_REJECTIONS: Record<CheckInRejectionReason, string> = {
+  'outside-boundary': 'You are not inside the hospital boundary. Move inside and try again.',
+  'outside-shift-window': 'Check-in is only open during your shift window.',
+  'not-scheduled': 'You have no posting scheduled now.',
+  'device-not-bound': 'This phone is not the one linked to your account.',
+  'mocked-location': 'A location-faking app was detected. Turn it off and try again. This attempt was recorded.',
+  'already-checked-in': 'You are already checked in.',
+  'accuracy-too-low': 'Your location is not precise enough. Step near a window or outside for a moment and retry.',
+  'ward-qr-invalid': 'The ward QR code was not valid.',
+  'consent-missing': 'Consent is needed before attendance can be recorded.',
+};
+
+const CHECK_OUT_REJECTIONS: Record<CheckOutRejectionReason, string> = {
+  'session-not-found': 'No open check-in was found.',
+  'already-checked-out': 'You have already checked out.',
+  'device-not-bound': 'This phone is not the one linked to your account.',
+  'outside-boundary': 'Check out from inside the hospital boundary.',
+  'mocked-location': 'A location-faking app was detected. Turn it off and try again.',
+  'accuracy-too-low': 'Your location is not precise enough. Retry in a moment.',
+  'ward-qr-invalid': 'The ward QR code was not valid.',
+};
+
+type Phase = 'not-scheduled' | 'before-window' | 'check-in-open' | 'checked-in' | 'checked-out' | 'closed';
+
+function phaseOf(today: TodayView, now: number): Phase {
+  if (!today.posting) return 'not-scheduled';
+  if (today.session && today.session.checkedOutAt === null) return 'checked-in';
+  if (now < Date.parse(today.posting.checkInOpensAt)) return 'before-window';
+  if (now > Date.parse(today.posting.checkInClosesAt)) return today.session ? 'checked-out' : 'closed';
+  return today.session ? 'checked-out' : 'check-in-open';
 }
 
-const formatTime = (ms: number) =>
-  new Date(ms).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const PHASE_TEXT: Record<Phase, string> = {
+  'not-scheduled': 'No shift today',
+  'before-window': 'Shift not started',
+  'check-in-open': 'Not checked in',
+  'checked-in': 'Checked in',
+  'checked-out': 'Checked out',
+  closed: 'Shift over, no check-in',
+};
 
-const percent = (value: number | null) => (value === null ? '—' : `${Math.round(value * 100)}%`);
+const sampleFrom = (fix: LocationObject) => ({
+  recordedAt: fix.timestamp,
+  latitude: fix.coords.latitude,
+  longitude: fix.coords.longitude,
+  accuracyMeters: fix.coords.accuracy,
+  mocked: fix.mocked === true,
+});
 
-export default function FieldTestScreen() {
-  const [phone, setPhone] = useState<PhoneStatus | null>(null);
-  const [config, setConfig] = useState<FieldTestConfig | null>(null);
-  const [running, setRunning] = useState(false);
-  const [report, setReport] = useState<FieldTestReport | null>(null);
-  const [events, setEvents] = useState<LogEvent[]>([]);
-  const [center, setCenter] = useState<LatLng | null>(null);
-  const [radius, setRadius] = useState('100');
-  const [interval, setIntervalSeconds] = useState('60');
+export default function TodayScreen() {
+  const { signOut, handleAuthError } = useAuth();
+  const session = useSession();
+  const [today, setToday] = useState<TodayView | null>(null);
+  const [tracking, setTracking] = useState<TrackingStatus | null>(null);
+  const [queued, setQueued] = useState<{ samples: number; events: number } | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const refresh = useCallback(async () => {
-    const [phoneStatus, savedConfig, isRunning, recentEvents] = await Promise.all([
-      readPhoneStatus(),
-      loadConfig(),
-      isFieldTestRunning(),
-      readEvents(40),
-    ]);
-    setPhone(phoneStatus);
-    setConfig(savedConfig);
-    setRunning(isRunning);
-    setEvents(recentEvents);
-    if (savedConfig) {
-      setCenter((c) => c ?? savedConfig.center);
-      setReport(buildReport(savedConfig, await readSamples(savedConfig.startedAt), Date.now()));
+    try {
+      const view = await api.getToday(session.accessToken);
+      await reconcileTracking(view.session);
+      await flushEvidence(api, session.accessToken);
+      const [status, counts] = await Promise.all([trackingStatus(), pendingCounts()]);
+      setToday(view);
+      setTracking(status);
+      setQueued(counts);
+      setNow(Date.now());
+      setError(null);
+    } catch (e) {
+      if (!(await handleAuthError(e))) setError(errorMessage(e));
     }
-  }, []);
+  }, [session.accessToken, handleAuthError]);
 
-  // Poll the local log: background tasks write to it while this screen is open.
   useEffect(() => {
     const first = setTimeout(() => void refresh(), 0);
     const timer = setInterval(() => void refresh(), REFRESH_MS);
@@ -94,58 +110,104 @@ export default function FieldTestScreen() {
     setBusy(true);
     try {
       await task();
-      await refresh();
-    } catch (error) {
-      Alert.alert('Something went wrong', error instanceof Error ? error.message : String(error));
+    } catch (e) {
+      if (!(await handleAuthError(e))) Alert.alert('Something went wrong', errorMessage(e));
     } finally {
+      await refresh();
       setBusy(false);
     }
   };
 
-  const useMyLocation = () =>
+  /** Permissions first: without "Allow all the time" the shift can't be recorded with the screen off. */
+  const permissionsOk = async (): Promise<boolean> => {
+    const problem = await ensureTrackingPermissions();
+    if (problem === 'foreground-denied') {
+      Alert.alert('Location permission needed', 'Allow location access so the app can confirm you are at the hospital.');
+      return false;
+    }
+    if (problem === 'background-denied') {
+      Alert.alert(
+        'Allow location all the time',
+        'Set location access to "Allow all the time" so your attendance keeps recording with the screen off. It is only used during your shift.',
+      );
+      return false;
+    }
+    return true;
+  };
+
+  const resume = async () => {
+    const posting = today?.posting;
+    const open = today?.session;
+    if (!posting || !open || open.checkedOutAt !== null) return;
+    if (!(await permissionsOk())) return;
+    await startShiftTracking({
+      sessionId: open.sessionId,
+      trackingUntil: open.trackingUntil,
+      sampleIntervalSeconds: posting.sampleIntervalSeconds,
+      site: posting.site,
+    });
+  };
+
+  const checkIn = () =>
     run(async () => {
-      const problem = await ensurePermissions();
-      if (problem === 'foreground-denied') {
-        Alert.alert('Location permission needed', 'Allow location access to set the test boundary.');
-        return;
+      const posting = today?.posting;
+      if (!posting) return;
+      if (!(await permissionsOk())) return;
+      const fix = await currentFix();
+      const parsed = CheckInRequestSchema.safeParse({
+        postingId: posting.postingId,
+        installId: await getInstallId(),
+        clientTime: new Date().toISOString(),
+        position: { latitude: fix.coords.latitude, longitude: fix.coords.longitude },
+        accuracyMeters: fix.coords.accuracy !== null && fix.coords.accuracy >= 0 ? fix.coords.accuracy : null,
+        mocked: fix.mocked === true,
+      });
+      if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? 'Could not read your location.');
+      const result = await api.checkIn(session.accessToken, parsed.data);
+      if (result.status === 'accepted') {
+        await startShiftTracking({
+          sessionId: result.sessionId,
+          trackingUntil: result.trackingUntil,
+          sampleIntervalSeconds: posting.sampleIntervalSeconds,
+          site: posting.site,
+        });
+        await enqueueSamples(result.sessionId, [sampleFrom(fix)]);
+      } else if (result.reason === 'already-checked-in' && result.sessionId && today?.session) {
+        await resume();
+      } else {
+        Alert.alert('Check-in not accepted', CHECK_IN_REJECTIONS[result.reason]);
       }
-      const here = await currentPosition();
-      setCenter({ latitude: here.coords.latitude, longitude: here.coords.longitude });
     });
 
-  const start = () =>
+  const checkOut = () =>
     run(async () => {
-      const radiusMeters = Number(radius);
-      const intervalSeconds = Number(interval);
-      if (!center) throw new Error('Set the boundary centre first.');
-      if (!(radiusMeters >= 30 && radiusMeters <= 2000)) throw new Error('Radius must be 30–2000 m.');
-      if (!(intervalSeconds >= 15 && intervalSeconds <= 900)) throw new Error('Interval must be 15–900 s.');
-      const problem = await ensurePermissions();
-      if (problem) {
-        Alert.alert(
-          'Allow location all the time',
-          'The test needs location access set to "Allow all the time" so it keeps working with the screen off.',
-          [{ text: 'Open settings', onPress: openAppSettings }, { text: 'Cancel', style: 'cancel' }],
-        );
-        return;
+      const open = today?.session;
+      if (!open) return;
+      const fix = await currentFix();
+      const parsed = CheckOutRequestSchema.safeParse({
+        sessionId: open.sessionId,
+        installId: await getInstallId(),
+        clientTime: new Date().toISOString(),
+        position: { latitude: fix.coords.latitude, longitude: fix.coords.longitude },
+        accuracyMeters: fix.coords.accuracy !== null && fix.coords.accuracy >= 0 ? fix.coords.accuracy : null,
+        mocked: fix.mocked === true,
+      });
+      if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? 'Could not read your location.');
+      // Queue the final fix before closing the session so it falls inside the tracking window.
+      await enqueueSamples(open.sessionId, [sampleFrom(fix)]);
+      await flushEvidence(api, session.accessToken);
+      const result = await api.checkOut(session.accessToken, parsed.data);
+      if (result.status === 'accepted' || result.reason === 'already-checked-out') {
+        await stopShiftTracking('check-out');
+      } else {
+        Alert.alert('Check-out not accepted', CHECK_OUT_REJECTIONS[result.reason]);
       }
-      await startFieldTest({ center, radiusMeters, intervalSeconds });
     });
 
-  const stop = () => run(() => stopFieldTest());
-
-  const share = () =>
-    run(async () => {
-      if (!config || !report) return;
-      const samples = await readSamples(config.startedAt);
-      const allEvents = await readEvents(1000);
-      await Share.share({ message: exportText(report, allEvents, samples) });
-    });
-
-  const reset = () =>
-    Alert.alert('Clear the test log?', 'All recorded readings and events on this phone will be deleted.', [
+  const confirmCheckOut = () =>
+    Alert.alert('Check out now?', 'Location recording stops at check-out. Time after this does not count.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Clear', style: 'destructive', onPress: () => void run(clearLog) },
+      { text: 'Check out', style: 'destructive', onPress: () => void checkOut() },
     ]);
 
   const onPullRefresh = async () => {
@@ -154,206 +216,138 @@ export default function FieldTestScreen() {
     setRefreshing(false);
   };
 
-  const setupProblems = phone
-    ? [
-        !phone.locationServicesOn && 'Location is switched off on this phone.',
-        phone.backgroundPermission !== 'granted' && 'Location is not set to "Allow all the time".',
-        phone.batteryOptimized === true && 'Battery optimisation is on — Android may pause the test.',
-      ].filter((p): p is string => Boolean(p))
-    : [];
+  const phase = today ? phaseOf(today, now) : null;
+  const posting = today?.posting ?? null;
+  const open = today?.session && today.session.checkedOutAt === null ? today.session : null;
+  const trackingOn = tracking?.running === true && tracking.state !== null;
 
   return (
     <ScrollView
       contentContainerStyle={styles.page}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onPullRefresh} />}
     >
-      <Text style={styles.intro}>
-        Start a test, lock the phone and carry on as normal for a full shift. This screen shows whether readings kept
-        arriving. Nothing is sent anywhere unless you tap Share.
-      </Text>
+      {isMockApi ? <Text style={styles.mockBadge}>MOCK DATA</Text> : null}
+      <Text style={styles.title}>Hello, {session.studentName}</Text>
+      {today ? <Text style={styles.muted}>{formatLocalDate(today.date)} · {session.rollNumber}</Text> : null}
+      {error ? <Notice tone="bad">{error}</Notice> : null}
 
-      <Card title="1. Phone setup">
-        {phone ? (
-          <>
-            <Row label="Device" value={phone.device} />
-            <Row label="Location access" value={`${phone.foregroundPermission} / background ${phone.backgroundPermission}`} />
+      {!today ? (
+        <ActivityIndicator style={{ marginTop: 24 }} />
+      ) : (
+        <>
+          <Card title="Today's posting">
+            {posting ? (
+              <>
+                <Row label="Hospital" value={posting.hospitalName} />
+                <Row label="Site" value={posting.siteName} />
+                {posting.wardName ? <Row label="Ward" value={posting.wardName} /> : null}
+                <Row label="Shift" value={`${formatTime(posting.shiftStart)} – ${formatTime(posting.shiftEnd)}`} />
+                <Row
+                  label="Check-in open"
+                  value={`${formatTime(posting.checkInOpensAt)} – ${formatTime(posting.checkInClosesAt)}`}
+                />
+              </>
+            ) : (
+              <Text style={styles.body}>{today.dayNote ?? 'You have no posting scheduled today.'}</Text>
+            )}
+          </Card>
+
+          <Card title="Status">
             <Row
-              label="Battery optimisation"
-              value={phone.batteryOptimized === null ? 'n/a' : phone.batteryOptimized ? 'On (bad)' : 'Off (good)'}
+              label="Attendance"
+              value={phase ? PHASE_TEXT[phase] : '—'}
+              tone={phase === 'checked-in' ? 'good' : phase === 'closed' ? 'bad' : undefined}
             />
-            {setupProblems.map((p) => (
-              <Text key={p} style={styles.warning}>
-                • {p}
+            {today.session ? (
+              <Row
+                label="Checked in"
+                value={`${formatTime(today.session.checkedInAt)}${today.session.checkedOutAt ? ` · out ${formatTime(today.session.checkedOutAt)}` : ''}`}
+              />
+            ) : null}
+            <Row
+              label="Location recording"
+              value={
+                trackingOn && tracking?.state
+                  ? `On until ${formatTime(tracking.state.trackingUntil)}`
+                  : 'Off'
+              }
+              tone={trackingOn ? 'good' : undefined}
+            />
+            {trackingOn && tracking?.state ? (
+              <Text style={styles.muted}>
+                Stops automatically in {formatDuration(tracking.state.trackingUntil - now)} or when you check out.
               </Text>
-            ))}
-            <View style={styles.buttonRow}>
-              <Button label="Battery settings" onPress={() => void run(askToIgnoreBatteryOptimization)} kind="secondary" />
-              <Button label="App permissions" onPress={openAppSettings} kind="secondary" />
-            </View>
-            <Button label={`Extra steps for this brand`} onPress={openDontKillMyApp} kind="link" />
-          </>
-        ) : (
-          <ActivityIndicator />
-        )}
-      </Card>
+            ) : null}
+            {queued && queued.samples + queued.events > 0 ? (
+              <Text style={styles.muted}>
+                {queued.samples + queued.events} reading(s) waiting to upload. They are sent when you are online.
+              </Text>
+            ) : null}
+            <Text style={styles.muted}>The result for the day is worked out by the university server after the shift.</Text>
 
-      <Card title="2. Test boundary">
-        <Row
-          label="Centre"
-          value={center ? `${center.latitude.toFixed(5)}, ${center.longitude.toFixed(5)}` : 'Not set'}
-        />
-        <Button label="Use my current location" onPress={useMyLocation} kind="secondary" disabled={busy || running} />
-        <View style={styles.inputs}>
-          <Field label="Radius (m)" value={radius} onChange={setRadius} editable={!running} />
-          <Field label="Reading every (s)" value={interval} onChange={setIntervalSeconds} editable={!running} />
-        </View>
-      </Card>
+            {phase === 'check-in-open' ? (
+              <Button label={busy ? 'Checking in…' : 'Check in'} onPress={() => void checkIn()} disabled={busy} />
+            ) : null}
+            {phase === 'checked-in' && open ? (
+              <>
+                {!trackingOn && Date.parse(open.trackingUntil) > now ? (
+                  <>
+                    <Notice tone="warn">Location recording is not running. Tap Resume so your attendance keeps counting.</Notice>
+                    <Button label="Resume recording" onPress={() => void run(resume)} disabled={busy} />
+                  </>
+                ) : null}
+                <Button label={busy ? 'Working…' : 'Check out'} onPress={confirmCheckOut} kind="danger" disabled={busy} />
+              </>
+            ) : null}
+            {phase === 'checked-out' ? (
+              <Button label={busy ? 'Checking in…' : 'Check in again'} onPress={() => void checkIn()} kind="secondary" disabled={busy} />
+            ) : null}
+          </Card>
 
-      <Card title="3. Run">
-        <Text style={running ? styles.statusOn : styles.statusOff}>{running ? '● Recording' : '○ Not recording'}</Text>
-        {running ? (
-          <Button label="Stop test" onPress={stop} kind="danger" disabled={busy} />
-        ) : (
-          <Button label="Start test" onPress={start} kind="primary" disabled={busy || !center} />
-        )}
-      </Card>
-
-      {report && (
-        <Card title="Results">
-          <Row label="Started" value={formatTime(report.config.startedAt)} />
-          <Row label="Running for" value={formatDuration(report.durationMs)} />
-          <Row label="Readings" value={`${report.sampleCount} of ~${report.expectedSampleCount} expected`} />
-          <Row
-            label="Last reading"
-            value={report.lastSampleAgeMs === null ? 'none yet' : `${formatDuration(report.lastSampleAgeMs)} ago`}
-          />
-          <Row label="Longest silence" value={formatDuration(report.dwell.longestGapMs)} />
-          <Row
-            label="Inside boundary"
-            value={report.dwell.percentInside === null ? '—' : `${report.dwell.percentInside.toFixed(1)}%`}
-          />
-          <Row label="Unknown time" value={formatDuration(report.dwell.unknownMs)} />
-          <Row
-            label="Median accuracy"
-            value={report.medianAccuracyMeters === null ? '—' : `${Math.round(report.medianAccuracyMeters)} m`}
-          />
-          <Row label="Mock-location readings" value={String(report.mockedCount)} />
-          <Row label="Battery" value={`${percent(report.batteryStart)} → ${percent(report.batteryEnd)}`} />
-          {report.gaps.slice(0, 5).map((g) => (
-            <Text key={g.from} style={styles.warning}>
-              • Silent {formatTime(g.from)} – {formatTime(g.to)} ({formatDuration(g.to - g.from)})
-            </Text>
-          ))}
-          <View style={styles.buttonRow}>
-            <Button label="Share results" onPress={share} kind="secondary" disabled={busy} />
-            <Button label="Clear log" onPress={reset} kind="secondary" disabled={busy || running} />
-          </View>
-        </Card>
+          <Notice>
+            Your location is recorded only during your scheduled shift: from check-in until check-out or the end of the
+            shift. A notification is shown whenever it is on. Nothing is recorded on days off, holidays or approved leave.
+          </Notice>
+        </>
       )}
 
-      <Card title="Event log">
-        {events.length === 0 ? (
-          <Text style={styles.muted}>No events yet.</Text>
-        ) : (
-          events.map((e, i) => (
-            <Text key={`${e.at}-${i}`} style={styles.event}>
-              {formatTime(e.at)}  {e.kind}
-              {e.detail ? ` — ${e.detail}` : ''}
-            </Text>
-          ))
-        )}
-      </Card>
+      <View style={styles.buttonRow}>
+        <Button label="My attendance" onPress={() => router.push('/history')} kind="secondary" />
+        <Button label="Requests" onPress={() => router.push('/request')} kind="secondary" />
+      </View>
+
+      {isMockApi ? (
+        <Card title="Mock tools (development only)">
+          <Text style={styles.muted}>The placeholder shift is 08:00–14:00 IST, Mon–Sat. Use these to try the flow at any time.</Text>
+          <Button label="Move today's shift to now (2 h)" onPress={() => void run(() => mockMoveShiftToNow())} kind="secondary" disabled={busy} />
+          <Button label="End today's shift in 1 minute" onPress={() => void run(mockEndShiftSoon)} kind="secondary" disabled={busy} />
+          <Button
+            label="Reset mock server"
+            onPress={() =>
+              Alert.alert('Reset mock server?', 'Fake accounts go back to their temporary passwords and you are signed out.', [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Reset',
+                  style: 'destructive',
+                  onPress: () =>
+                    void (async () => {
+                      await mockReset();
+                      await signOut();
+                    })(),
+                },
+              ])
+            }
+            kind="link"
+            disabled={busy}
+          />
+        </Card>
+      ) : null}
+
+      <Button label="Sign out" onPress={() => void signOut()} kind="link" disabled={busy || open !== null} />
+      {open ? <Text style={[styles.muted, { textAlign: 'center' }]}>Check out before signing out.</Text> : null}
+      <Link href="/field-test" style={[styles.muted, { textAlign: 'center', paddingVertical: 8 }]}>
+        Developer: background location field test
+      </Link>
     </ScrollView>
   );
 }
-
-function Card({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <View style={styles.card}>
-      <Text style={styles.cardTitle}>{title}</Text>
-      {children}
-    </View>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.row}>
-      <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={styles.rowValue}>{value}</Text>
-    </View>
-  );
-}
-
-function Field(props: { label: string; value: string; onChange: (v: string) => void; editable: boolean }) {
-  return (
-    <View style={styles.field}>
-      <Text style={styles.rowLabel}>{props.label}</Text>
-      <TextInput
-        style={[styles.input, !props.editable && styles.inputDisabled]}
-        value={props.value}
-        onChangeText={props.onChange}
-        keyboardType="number-pad"
-        editable={props.editable}
-      />
-    </View>
-  );
-}
-
-type ButtonKind = 'primary' | 'secondary' | 'danger' | 'link';
-
-function Button(props: { label: string; onPress: () => void; kind: ButtonKind; disabled?: boolean }) {
-  return (
-    <Pressable
-      onPress={props.onPress}
-      disabled={props.disabled}
-      style={({ pressed }) => [
-        styles.button,
-        styles[props.kind],
-        pressed && styles.pressed,
-        props.disabled && styles.disabled,
-      ]}
-    >
-      <Text style={[styles.buttonText, props.kind !== 'primary' && props.kind !== 'danger' && styles.buttonTextDark]}>
-        {props.label}
-      </Text>
-    </Pressable>
-  );
-}
-
-const styles = StyleSheet.create({
-  page: { padding: 16, gap: 12, paddingBottom: 48 },
-  intro: { color: '#4A5361', fontSize: 14, lineHeight: 20 },
-  card: { backgroundColor: '#FFFFFF', borderRadius: 14, padding: 16, gap: 10, borderWidth: 1, borderColor: '#E6E9EE' },
-  cardTitle: { fontSize: 16, fontWeight: '700', color: '#14202E' },
-  row: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
-  rowLabel: { color: '#5D6776', fontSize: 14 },
-  rowValue: { color: '#14202E', fontSize: 14, fontWeight: '600', flexShrink: 1, textAlign: 'right' },
-  warning: { color: '#A15C00', fontSize: 13 },
-  muted: { color: '#8A93A0', fontSize: 14 },
-  event: { color: '#2C3644', fontSize: 12, fontVariant: ['tabular-nums'] },
-  statusOn: { color: '#1C7C3A', fontWeight: '700' },
-  statusOff: { color: '#5D6776', fontWeight: '600' },
-  inputs: { flexDirection: 'row', gap: 12 },
-  field: { flex: 1, gap: 4 },
-  input: {
-    borderWidth: 1,
-    borderColor: '#D3D8E0',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 16,
-    color: '#14202E',
-  },
-  inputDisabled: { backgroundColor: '#F1F3F6', color: '#8A93A0' },
-  buttonRow: { flexDirection: 'row', gap: 10 },
-  button: { flexGrow: 1, borderRadius: 10, paddingVertical: 12, paddingHorizontal: 14, alignItems: 'center' },
-  primary: { backgroundColor: '#1F4E79' },
-  danger: { backgroundColor: '#B42318' },
-  secondary: { backgroundColor: '#EEF2F7' },
-  link: { backgroundColor: 'transparent', paddingVertical: 4 },
-  pressed: { opacity: 0.75 },
-  disabled: { opacity: 0.4 },
-  buttonText: { color: '#FFFFFF', fontWeight: '600', fontSize: 15 },
-  buttonTextDark: { color: '#1F4E79' },
-});

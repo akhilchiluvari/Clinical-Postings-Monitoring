@@ -1,6 +1,6 @@
 # supabase/
 
-Database for the clinical-postings app: schema, Row Level Security, server-side SQL functions and local seed data (D8, D9). Edge Functions will live in `supabase/functions/` (not written yet).
+Database for the clinical-postings app: schema, Row Level Security, server-side SQL functions and local seed data (D8, D9). Edge Functions are in `supabase/functions/`: first-login, admin-create-students, check-in, check-out, upload-evidence, compute-daily. Each has a pure `core.ts` tested with `deno test` (run from `supabase/functions`); none has run against a real Supabase stack yet. Students sign in as `<roll-number>@students.invalid` (see `_shared/login.ts`).
 
 | File | What |
 | --- | --- |

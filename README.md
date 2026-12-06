@@ -2,7 +2,7 @@
 
 An app that tells the Placement Officer, with evidence, whether a student actually spent their clinical posting at the hospital.
 
-**Status:** Background location passed a short adb test on a OnePlus Nord 2 (doze and swipe-away); full 6-hour runs on more brands still pending ([docs/field-test.md](./docs/field-test.md)). Built so far: the full attendance engine in `packages/shared` (tested), the Supabase schema with RLS (written, not yet run against a database), and the Placement Officer dashboard on local mock data. Not yet built: the real student app (login, check-in, selfie/QR checks), Edge Functions, and connecting the dashboard to Supabase. Client follow-ups: [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md).
+**Status:** Background location passed short adb tests on a OnePlus Nord 2; full 6-hour runs on more brands still pending ([docs/field-test.md](./docs/field-test.md)). Built: the attendance engine and API contracts in `packages/shared` (tested), the Supabase schema, RLS and Edge Functions (unit-tested, never run against a real database), the Placement Officer dashboard and the student app screens — both on mock data. Next: run Supabase for real and connect both apps to it, then selfie/QR checks. Client follow-ups: [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md).
 
 ## Running it
 
